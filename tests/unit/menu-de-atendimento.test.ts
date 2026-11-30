@@ -642,3 +642,31 @@ describe("menu de atendimento: opção que leva à fila de um setor", () => {
     expect(estadoGravado(registro)).toMatchObject({ estado: "concluido", desfecho: "fila:2" });
   });
 });
+
+describe("menu de atendimento × frase da passagem para a fila", () => {
+  const aguardando = {
+    [CHAVE_NO_METADATA]: { estado: "aguardando", atualizado_em: AGORA.toISOString(), repeticao: 0 },
+  };
+  const FRASE = "Eu sou a JÚLIA. Já estou lhe encaminhando para um dos nossos atendentes.";
+
+  it("o modelo aceita a frase da empresa e recusa a vazia", () => {
+    expect(validarMenu({ ...MENU, texto_de_encaminhamento: FRASE })).toMatchObject({
+      ok: true,
+      menu: { texto_de_encaminhamento: FRASE },
+    });
+    expect(validarMenu({ ...MENU, texto_de_encaminhamento: "   " }).ok).toBe(false);
+  });
+
+  it("⭐ opção de fila usa a frase da empresa quando ela escreveu uma", async () => {
+    const registro = db({ menu: { ...MENU, texto_de_encaminhamento: FRASE }, metadata: aguardando });
+    await passar(registro, { messageId: "msg-2", texto: "2" });
+    expect(triggerHandoff).toHaveBeenCalledTimes(1);
+    expect(enviados.at(-1)?.body).toBe(FRASE);
+  });
+
+  it("sem frase da empresa, vale a frase padrão de sempre", async () => {
+    const registro = db({ metadata: aguardando });
+    await passar(registro, { messageId: "msg-2", texto: "2" });
+    expect(enviados.at(-1)?.body).toContain("passando para um atendente");
+  });
+});

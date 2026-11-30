@@ -57,6 +57,7 @@ export const TAMANHO_DO_ROTULO = 80;
 export const TAMANHO_DAS_BOAS_VINDAS = 1000;
 export const TAMANHO_DA_LEGENDA = 1000;
 export const TAMANHO_DA_URL = 2000;
+export const TAMANHO_DO_ENCAMINHAMENTO = 1000;
 
 const rotuloSchema = z.string().trim().min(1).max(TAMANHO_DO_ROTULO);
 
@@ -111,6 +112,12 @@ export const menuSemIaSchema = z.strictObject({
   ativa: z.boolean().optional(),
   boas_vindas: z.string().trim().min(1).max(TAMANHO_DAS_BOAS_VINDAS),
   opcoes: z.array(acaoDaOpcaoSchema).min(1).max(MAXIMO_DE_OPCOES),
+  /**
+   * O que o cliente ouve quando a conversa passa para a fila (ou para uma
+   * pessoa). Ausente = a frase padrão do produto. É o "Já estou lhe
+   * encaminhando para um dos nossos atendentes" de quem vem de outro sistema.
+   */
+  texto_de_encaminhamento: z.string().trim().min(1).max(TAMANHO_DO_ENCAMINHAMENTO).optional(),
 });
 
 /** O menu como o runtime o consome — `ativa` já normalizado para booleano. */
@@ -118,6 +125,8 @@ export interface MenuSemIa {
   ativa: boolean;
   boas_vindas: string;
   opcoes: OpcaoDoMenu[];
+  /** Ausente = a frase padrão do produto. */
+  texto_de_encaminhamento?: string;
 }
 
 export type ResultadoDaValidacao =
@@ -178,6 +187,7 @@ export function validarMenu(dados: unknown): ResultadoDaValidacao {
     ativa: lido.data.ativa === true,
     boas_vindas: lido.data.boas_vindas,
     opcoes: lido.data.opcoes,
+    ...(lido.data.texto_de_encaminhamento ? { texto_de_encaminhamento: lido.data.texto_de_encaminhamento } : {}),
   };
   return { ok: true, menu };
 }

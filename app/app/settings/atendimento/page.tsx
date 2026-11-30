@@ -36,6 +36,9 @@ import { NomeInformado } from "./_nomeInformado";
 import { DuplicadosPorNome } from "./_duplicadosPorNome";
 import { PesquisaDeSatisfacao } from "./_pesquisaDeSatisfacao";
 import { MenuDeAtendimento, type OpcaoDeLista } from "./_menuDeAtendimento";
+import { MensagemAutomatica } from "./_mensagemAutomatica";
+import { lerOpcaoDoAvisoDeSetor } from "@/lib/atendimento/aviso-de-setor";
+import { lerOpcaoDoEncerramento } from "@/lib/atendimento/encerramento";
 import { CHAVE_NO_SETTINGS, validarMenu, type MenuSemIa } from "@/lib/atendimento/menu/modelo";
 import { carregarRosterDeAtendimento } from "@/lib/escalacao/atendentes";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
@@ -99,6 +102,8 @@ export default async function AtendimentoSettingsPage() {
   // (`lerOpcaoDaSatisfacao`), e o resultado pela MESMA função da rota
   // `/api/v1/metrics/satisfacao`, com a varredura de vencidos antes.
   const satisfacao = lerOpcaoDaSatisfacao(data?.settings);
+  const encerramento = lerOpcaoDoEncerramento(data?.settings);
+  const avisoDeSetor = lerOpcaoDoAvisoDeSetor(data?.settings);
   const admin = createAdminClient();
   let resumoDaPesquisa: ResumoDaSatisfacao | null = null;
   try {
@@ -187,6 +192,26 @@ export default async function AtendimentoSettingsPage() {
         idioma={idioma}
         podeMudar={podeAdministrarEmpresa(user, activeOrg)}
       />
+      <MensagemAutomatica
+        chave="encerramento"
+        titulo={traduzir("Mensagem ao encerrar o atendimento", idioma)}
+        descricao={traduzir("Ligada, o cliente recebe esta mensagem quando alguém encerra o atendimento, antes da pesquisa de satisfação. Não sai para contato bloqueado ou pessoal, nem fora do horário de envio do número.", idioma)}
+        ligada={encerramento.ligado}
+        mensagem={encerramento.mensagem}
+        idioma={idioma}
+        podeMudar={podeAdministrarEmpresa(user, activeOrg)}
+      />
+      {setoresLigado && (
+        <MensagemAutomatica
+          chave="aviso_de_setor"
+          titulo={traduzir("Aviso quando a conversa muda de setor", idioma)}
+          descricao={traduzir("Ligado, o cliente recebe esta mensagem quando alguém da equipe muda o setor da conversa. {{nome_setor}} vira o nome do setor. A escolha pelo menu e a classificação da IA não disparam o aviso.", idioma)}
+          ligada={avisoDeSetor.ligado}
+          mensagem={avisoDeSetor.mensagem}
+          idioma={idioma}
+          podeMudar={podeAdministrarEmpresa(user, activeOrg)}
+        />
+      )}
       <PesquisaDeSatisfacao
         ligada={satisfacao.ligado}
         janelaHoras={satisfacao.janela_horas}

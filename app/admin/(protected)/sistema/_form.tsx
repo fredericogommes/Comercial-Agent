@@ -333,8 +333,7 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     id: "modulo-avisos",
     rotulo: "Avisos para a equipe",
     descricao:
-      "Ligado, o administrador de cada empresa pode escrever um aviso com título e texto, e ele chega como notificação nos aparelhos da equipe que ativaram as notificações. Desligado, ninguém envia avisos; os já enviados ficam guardados.",
-    foraDoMenu: "Não cria porta no menu do CRM: por enquanto o aviso é enviado pela API, em /api/v1/avisos.",
+      "Ligado, cada empresa ganha o Mural de avisos: o administrador escreve um aviso com título e texto, a equipe lê no mural, e ele chega também como notificação nos aparelhos que ativaram as notificações. Desligado, a tela some e ninguém envia avisos; os já enviados ficam guardados.",
   },  {
     modulo: "conferir_whatsapp",
     id: "modulo-conferir-whatsapp",

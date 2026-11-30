@@ -266,6 +266,8 @@ export async function atenderMenuSemIa(
     return { tratado: false, motivo: "erro_de_leitura" };
   }
   if (!menu || menu.ativa !== true) return { tratado: false, motivo: "menu_desligado" };
+  // A frase da passagem para a fila é da empresa quando ela escreveu uma.
+  const textoDeEncaminhamento = menu.texto_de_encaminhamento ?? TEXTO_DE_ENCAMINHAMENTO;
 
   // ── 1b · A porta da INSTALAÇÃO ───────────────────────────────────────────
   // Duas chaves, como na Ouvidoria: quem administra o servidor decide se o
@@ -461,7 +463,7 @@ export async function atenderMenuSemIa(
     const texto =
       desfecho === "opcao_invalida" || desfecho === "estado_nao_gravado"
         ? TEXTO_DE_OPCAO_INVALIDA
-        : TEXTO_DE_ENCAMINHAMENTO;
+        : textoDeEncaminhamento;
     const passou = await passarParaFila(desfecho);
     if (passou) {
       await responder(texto, `${desfecho}-aviso`);
@@ -573,7 +575,7 @@ export async function atenderMenuSemIa(
             });
             return cairParaHumano("pessoa_indisponivel");
           }
-          await responder(TEXTO_DE_ENCAMINHAMENTO, `opcao-${passo.posicao}-aviso`);
+          await responder(textoDeEncaminhamento, `opcao-${passo.posicao}-aviso`);
           await gravarEstado(estadoConcluido(agora, `pessoa:${passo.posicao}`, entrada.messageId));
           log.info("[menu-de-atendimento] conversa atribuída pela opção", {
             organization_id: entrada.organizationId,
@@ -586,7 +588,7 @@ export async function atenderMenuSemIa(
         // `fila`: o caminho que a issue chama de "passar para uma fila".
         const passou = await passarParaFila(`opcao-${passo.posicao}-fila`);
         if (!passou) return cairParaHumano("fila_indisponivel");
-        await responder(TEXTO_DE_ENCAMINHAMENTO, `opcao-${passo.posicao}-aviso`);
+        await responder(textoDeEncaminhamento, `opcao-${passo.posicao}-aviso`);
         await gravarEstado(estadoConcluido(agora, `fila:${passo.posicao}`, entrada.messageId));
         // O setor vem POR ÚLTIMO, e não é capricho: `gravarEstado` regrava o
         // `metadata` a partir da linha lida no começo do turno, e apagaria a

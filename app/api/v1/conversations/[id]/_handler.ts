@@ -38,6 +38,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { audit } from "@/lib/audit";
 import { ApiError } from "@/lib/api/types";
+import { enviarMensagemDeEncerramento } from "@/lib/atendimento/encerramento";
 import { pedirSatisfacaoAoEncerrar } from "@/lib/atendimento/satisfacao";
 import { logger } from "@/lib/logger";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
@@ -514,6 +515,23 @@ export async function fecharConversaHandler(
   // botão teriam efeitos diferentes — que é exatamente o que a #4517 recusa.
   // Ela vem DEPOIS do fechamento e não pode desfazê-lo: organização que nunca
   // ligou a opção recebe `desligada` sem tocar o banco além da leitura.
+  // A mensagem de encerramento vem antes da pergunta: o cliente lê "encerrado"
+  // e então "como foi?". Como a pesquisa, ela nunca desfaz o fechamento.
+  const aviso = await enviarMensagemDeEncerramento(createAdminClient(), {
+    organizationId: conv.organization_id,
+    conversationId,
+    contactId: conv.contact_id,
+    channelSessionId: conv.channel_session_id,
+  });
+  if (!aviso.enviada && (aviso.motivo === "falha_ao_enviar" || aviso.motivo === "erro")) {
+    logger.warn("[conversations.close] mensagem de encerramento não saiu", {
+      conversation_id: conversationId,
+      organization_id: conv.organization_id,
+      motivo: aviso.motivo,
+      requestId: ctx.requestId,
+    });
+  }
+
   const pesquisa = await pedirSatisfacaoAoEncerrar(createAdminClient(), {
     organizationId: conv.organization_id,
     conversationId,

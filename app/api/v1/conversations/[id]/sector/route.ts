@@ -48,6 +48,7 @@ import { type NextRequest } from "next/server";
 import { ApiError } from "@/lib/api/types";
 import { fail, ok } from "@/lib/api/wrappers";
 import { seSetoresDesligado } from "@/lib/atendimento/setores-modulo";
+import { avisarTrocaDeSetor } from "@/lib/atendimento/aviso-de-setor";
 import { definirSetorDaConversa } from "@/lib/atendimento/setor-da-conversa";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { requireRole } from "@/lib/auth/require-role";
@@ -170,6 +171,12 @@ async function responderSetorPut(
   // fatia, e evento sem consumidor é exatamente o que o #3697 tirou da
   // publicação em tempo real. Quando a fatia 2 (menu/IA e filtro no Inbox)
   // chegar, o evento nasce junto com quem o escuta.
+
+  // O cliente fica sabendo que mudou de fila — se a empresa ligou o aviso. Vem
+  // depois da gravação e nunca a desfaz (`avisarTrocaDeSetor` não lança).
+  if (resultado.mudou && resultado.para) {
+    await avisarTrocaDeSetor(createAdminClient(), { organizationId: orgId, conversationId, sectorId: resultado.para });
+  }
 
   return ok({ id: conversationId, sector_id: resultado.para, redistribuiu: resultado.redistribuiu }, { requestId });
 }

@@ -106,6 +106,7 @@ export function MenuDeAtendimento({
   const [boasVindas, setBoasVindas] = useState(
     inicial?.boas_vindas ?? "Olá! Para agilizar seu atendimento, responda com o número do assunto:",
   );
+  const [encaminhamento, setEncaminhamento] = useState(inicial?.texto_de_encaminhamento ?? "");
   const [linhas, setLinhas] = useState<LinhaDaTela[]>(() =>
     inicial ? inicial.opcoes.map((o, i) => paraLinha(o, i)) : [paraLinha({ tipo: "fila", rotulo: "Falar com um atendente" }, 0)],
   );
@@ -153,6 +154,7 @@ export function MenuDeAtendimento({
         ativa,
         boas_vindas: boasVindas.trim(),
         opcoes: linhas.map(paraOpcao),
+        ...(encaminhamento.trim() ? { texto_de_encaminhamento: encaminhamento.trim() } : {}),
       });
       if (resultado.ok) {
         toast.success(t("Menu salvo."));
@@ -193,6 +195,20 @@ export function MenuDeAtendimento({
               onChange={(e) => setBoasVindas(e.target.value)}
               data-testid="menu-boas-vindas"
             />
+          </label>
+
+          <label className="grid gap-1 text-xs text-text-muted">
+            {t("Mensagem quando a conversa vai para a fila")}
+            <Textarea
+              value={encaminhamento}
+              disabled={bloqueado}
+              maxLength={1000}
+              rows={2}
+              placeholder={t("Certo! Já estou te passando para um atendente.")}
+              onChange={(e) => setEncaminhamento(e.target.value)}
+              data-testid="menu-encaminhamento"
+            />
+            <span>{t("Vazia, vale a frase de exemplo do campo.")}</span>
           </label>
 
           <ol className="flex flex-col gap-3">
