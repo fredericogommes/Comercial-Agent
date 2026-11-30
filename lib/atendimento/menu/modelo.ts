@@ -57,6 +57,7 @@ export const TAMANHO_DO_ROTULO = 80;
 export const TAMANHO_DAS_BOAS_VINDAS = 1000;
 export const TAMANHO_DA_LEGENDA = 1000;
 export const TAMANHO_DA_URL = 2000;
+export const TAMANHO_DO_ENCAMINHAMENTO = 1000;
 
 const rotuloSchema = z.string().trim().min(1).max(TAMANHO_DO_ROTULO);
 
@@ -64,9 +65,28 @@ const rotuloSchema = z.string().trim().min(1).max(TAMANHO_DO_ROTULO);
  * A ação de uma opção. `fila` passa a conversa para o atendimento humano (a
  * fila, sem dono); `pessoa` já atribui a alguém; `arquivo` manda um arquivo que
  * já existe, por URL.
+ *
+ * ─── A fila de um SETOR (fatia 2) ───────────────────────────────────────────
+ *
+ * `fila` aceita um `sector_id` opcional: é o "1 - Financeiro, 2 - Vendas" de
+ * quem atende por setor. A conversa passa para o humano pelo MESMO caminho da
+ * fila geral e, em seguida, ganha o setor pela única porta que grava
+ * `conversations.sector_id` (`definirSetorDaConversa`, origem `automacao`).
+ *
+ * O schema não consegue provar que o setor existe na empresa — isso é leitura de
+ * banco, e esta validação roda na ingestão sem consulta. Quem prova é a porta,
+ * no momento da escolha: setor apagado ou módulo desligado vira recusa
+ * registrada, e a conversa FICA na fila geral. Cair na fila sem setor é um
+ * atendimento a mais para alguém olhar; recusar a passagem deixaria o cliente
+ * sem ninguém.
  */
 export const acaoDaOpcaoSchema = z.discriminatedUnion("tipo", [
-  z.strictObject({ tipo: z.literal("fila"), rotulo: rotuloSchema }),
+  z.strictObject({
+    tipo: z.literal("fila"),
+    rotulo: rotuloSchema,
+    /** O setor que recebe a conversa. Ausente = a fila geral, como sempre. */
+    sector_id: z.string().uuid().optional(),
+  }),
   z.strictObject({
     tipo: z.literal("pessoa"),
     rotulo: rotuloSchema,
@@ -92,6 +112,12 @@ export const menuSemIaSchema = z.strictObject({
   ativa: z.boolean().optional(),
   boas_vindas: z.string().trim().min(1).max(TAMANHO_DAS_BOAS_VINDAS),
   opcoes: z.array(acaoDaOpcaoSchema).min(1).max(MAXIMO_DE_OPCOES),
+  /**
+   * O que o cliente ouve quando a conversa passa para a fila (ou para uma
+   * pessoa). Ausente = a frase padrão do produto. É o "Já estou lhe
+   * encaminhando para um dos nossos atendentes" de quem vem de outro sistema.
+   */
+  texto_de_encaminhamento: z.string().trim().min(1).max(TAMANHO_DO_ENCAMINHAMENTO).optional(),
 });
 
 /** O menu como o runtime o consome — `ativa` já normalizado para booleano. */
@@ -99,6 +125,8 @@ export interface MenuSemIa {
   ativa: boolean;
   boas_vindas: string;
   opcoes: OpcaoDoMenu[];
+  /** Ausente = a frase padrão do produto. */
+  texto_de_encaminhamento?: string;
 }
 
 export type ResultadoDaValidacao =
@@ -159,6 +187,7 @@ export function validarMenu(dados: unknown): ResultadoDaValidacao {
     ativa: lido.data.ativa === true,
     boas_vindas: lido.data.boas_vindas,
     opcoes: lido.data.opcoes,
+    ...(lido.data.texto_de_encaminhamento ? { texto_de_encaminhamento: lido.data.texto_de_encaminhamento } : {}),
   };
   return { ok: true, menu };
 }

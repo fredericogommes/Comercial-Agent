@@ -1678,6 +1678,11 @@ export const AUDIT_ACTIONS = [
   // ligada, mudou a janela ou o texto em `organizations.settings.satisfacao`.
   // metadata só com o `ligado` — o texto é configuração, não dado de cliente.
   "settings.satisfacao_alterada",
+  // #4594 (fatia 2): a organização salvou o menu de atendimento sem IA em
+  // `organizations.settings.menu_de_atendimento` pela tela de Atendimento.
+  // metadata só com a forma (ligado, nº de opções, quantas vão a um setor).
+  "settings.menu_de_atendimento_alterado",
+  "settings.mensagem_automatica_alterada",
   // #4023: a resposta do cliente à pesquisa virou a NOTA do pedido.
   // `resource_id` = a conversa; metadata com o pedido e se a conversa voltou a
   // ficar encerrada — nunca a nota nem o texto, que são do cliente.

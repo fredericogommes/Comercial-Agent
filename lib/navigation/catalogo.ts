@@ -1136,6 +1136,20 @@ export const NAV_CATALOG = [
     section: "Sua conta",
   },
   {
+    // A tela do módulo `avisos` (#1418): o recado do administrador fica no mural
+    // para todo mundo, e não só na bandeja de quem ativou o push. Em
+    // Organização, e não no menu lateral, porque o menu está no limite medido.
+    href: "/app/mural",
+    label: "Mural de avisos",
+    description: "Os recados da administração para a equipe.",
+    icon: "Megaphone",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "viewer",
+    // Módulo opcional da instalação, desligado por padrão.
+    modulo: "avisos",
+  },
+  {
     href: "/app/team",
     label: "Equipe",
     description: "Quem trabalha aqui, com qual papel e quanta conversa cada um aguenta.",

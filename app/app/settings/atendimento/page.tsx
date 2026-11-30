@@ -35,6 +35,13 @@ import { TelefoneDeFichaVazia } from "./_telefoneDeFichaVazia";
 import { NomeInformado } from "./_nomeInformado";
 import { DuplicadosPorNome } from "./_duplicadosPorNome";
 import { PesquisaDeSatisfacao } from "./_pesquisaDeSatisfacao";
+import { MenuDeAtendimento, type OpcaoDeLista } from "./_menuDeAtendimento";
+import { MensagemAutomatica } from "./_mensagemAutomatica";
+import { lerOpcaoDoAvisoDeSetor } from "@/lib/atendimento/aviso-de-setor";
+import { lerOpcaoDoEncerramento } from "@/lib/atendimento/encerramento";
+import { CHAVE_NO_SETTINGS, validarMenu, type MenuSemIa } from "@/lib/atendimento/menu/modelo";
+import { carregarRosterDeAtendimento } from "@/lib/escalacao/atendentes";
+import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
 import {
   fecharPedidosVencidos,
   lerOpcaoDaSatisfacao,
@@ -95,6 +102,8 @@ export default async function AtendimentoSettingsPage() {
   // (`lerOpcaoDaSatisfacao`), e o resultado pela MESMA função da rota
   // `/api/v1/metrics/satisfacao`, com a varredura de vencidos antes.
   const satisfacao = lerOpcaoDaSatisfacao(data?.settings);
+  const encerramento = lerOpcaoDoEncerramento(data?.settings);
+  const avisoDeSetor = lerOpcaoDoAvisoDeSetor(data?.settings);
   const admin = createAdminClient();
   let resumoDaPesquisa: ResumoDaSatisfacao | null = null;
   try {
@@ -107,6 +116,36 @@ export default async function AtendimentoSettingsPage() {
     // A leitura falhou: `resumoDaPesquisa` fica `null` e o cartão diz "não foi
     // possível calcular" em vez de mostrar zero — e a tela, que serve para as
     // outras opções, continua de pé.
+  }
+
+  // #4594 (fatia 2) — o menu de atendimento sem IA. A porta só aparece com o
+  // módulo da instalação ligado (`/admin/sistema`); desligado, o runtime nem lê
+  // o menu, e uma tela que edita o que não roda seria promessa falsa.
+  const setoresLigado = await moduloLigado(admin, "setores", activeOrg.orgId);
+  const menuLigadoNaInstalacao = await moduloLigado(admin, "menu_de_atendimento", activeOrg.orgId);
+  let menuInicial: MenuSemIa | null = null;
+  let setoresDoMenu: OpcaoDeLista[] = [];
+  let pessoasDoMenu: OpcaoDeLista[] = [];
+  if (menuLigadoNaInstalacao) {
+    // Lido pela MESMA régua da ingestão: o que a tela mostra como salvo é o que
+    // o runtime lê. Um bloco inválido (escrito à mão) abre como menu novo.
+    const bloco = (data?.settings as Record<string, unknown> | null)?.[CHAVE_NO_SETTINGS];
+    const lido = bloco ? validarMenu(bloco) : null;
+    menuInicial = lido?.ok ? lido.menu : null;
+    const [setoresLidos, roster] = await Promise.all([
+      setoresLigado
+        ? admin.from("attendant_sectors").select("id, name").eq("organization_id", activeOrg.orgId).order("name")
+        : Promise.resolve({ data: [] as Array<{ id: string; name: string }> }),
+      carregarRosterDeAtendimento(admin, activeOrg.orgId, new Date()).catch(() => []),
+    ]);
+    setoresDoMenu = ((setoresLidos.data ?? []) as Array<{ id: string; name: string }>).map((s) => ({
+      id: s.id,
+      nome: s.name,
+    }));
+    const nomes = await nomesDosAtendentes(activeOrg.orgId, roster.map((a) => a.userId));
+    pessoasDoMenu = roster
+      .map((a) => ({ id: a.userId, nome: nomes.get(a.userId) ?? traduzir("Atendente sem nome", idioma) }))
+      .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
   }
 
   return (
@@ -124,6 +163,16 @@ export default async function AtendimentoSettingsPage() {
         initial={{ ...routing, visibility_mode: settings.visibility_mode ?? DEFAULT_VISIBILITY_MODE }}
         setoresLigado={await moduloLigado(admin, "setores")}
       />
+      {menuLigadoNaInstalacao && (
+        <MenuDeAtendimento
+          inicial={menuInicial}
+          setores={setoresDoMenu}
+          setoresLigado={setoresLigado}
+          pessoas={pessoasDoMenu}
+          idioma={idioma}
+          podeMudar={podeAdministrarEmpresa(user, activeOrg)}
+        />
+      )}
       <ChannelRoutingForm initial={channels} />
       <AssinaturaForm initial={assinaturaInicial} />
       <NomeInformado ligada={nomeInformadoLigado({ crm: settings.crm })} idioma={idioma} podeMudar={podeAdministrarEmpresa(user, activeOrg)} />
@@ -143,6 +192,26 @@ export default async function AtendimentoSettingsPage() {
         idioma={idioma}
         podeMudar={podeAdministrarEmpresa(user, activeOrg)}
       />
+      <MensagemAutomatica
+        chave="encerramento"
+        titulo={traduzir("Mensagem ao encerrar o atendimento", idioma)}
+        descricao={traduzir("Ligada, o cliente recebe esta mensagem quando alguém encerra o atendimento, antes da pesquisa de satisfação. Não sai para contato bloqueado ou pessoal, nem fora do horário de envio do número.", idioma)}
+        ligada={encerramento.ligado}
+        mensagem={encerramento.mensagem}
+        idioma={idioma}
+        podeMudar={podeAdministrarEmpresa(user, activeOrg)}
+      />
+      {setoresLigado && (
+        <MensagemAutomatica
+          chave="aviso_de_setor"
+          titulo={traduzir("Aviso quando a conversa muda de setor", idioma)}
+          descricao={traduzir("Ligado, o cliente recebe esta mensagem quando alguém da equipe muda o setor da conversa. {{nome_setor}} vira o nome do setor. A escolha pelo menu e a classificação da IA não disparam o aviso.", idioma)}
+          ligada={avisoDeSetor.ligado}
+          mensagem={avisoDeSetor.mensagem}
+          idioma={idioma}
+          podeMudar={podeAdministrarEmpresa(user, activeOrg)}
+        />
+      )}
       <PesquisaDeSatisfacao
         ligada={satisfacao.ligado}
         janelaHoras={satisfacao.janela_horas}

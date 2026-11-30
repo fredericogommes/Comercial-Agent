@@ -101,6 +101,12 @@ export interface PortasDoMenu {
   }) => Promise<boolean>;
   /** Passa a conversa para o atendimento humano (a fila, sem dono). */
   passaParaFila: (p: { chave: string }) => Promise<{ ok: boolean; motivo?: string }>;
+  /**
+   * Põe a conversa na fila de um SETOR (a opção `fila` com `sector_id`).
+   * Chamada DEPOIS de `passaParaFila`: a passagem para o humano já aconteceu, e
+   * uma recusa aqui só deixa a conversa na fila geral.
+   */
+  defineSetor?: (p: { sectorId: string }) => Promise<{ ok: boolean; motivo?: string }>;
   /** Atribui a conversa a uma pessoa. */
   passaParaPessoa: (p: {
     userId: string;
@@ -260,6 +266,8 @@ export async function atenderMenuSemIa(
     return { tratado: false, motivo: "erro_de_leitura" };
   }
   if (!menu || menu.ativa !== true) return { tratado: false, motivo: "menu_desligado" };
+  // A frase da passagem para a fila é da empresa quando ela escreveu uma.
+  const textoDeEncaminhamento = menu.texto_de_encaminhamento ?? TEXTO_DE_ENCAMINHAMENTO;
 
   // ── 1b · A porta da INSTALAÇÃO ───────────────────────────────────────────
   // Duas chaves, como na Ouvidoria: quem administra o servidor decide se o
@@ -414,6 +422,35 @@ export async function atenderMenuSemIa(
   };
 
   /**
+   * O setor da opção escolhida. Nunca derruba o atendimento: a conversa já
+   * está com o humano, e um setor que não pôde ser gravado (apagado, módulo
+   * desligado, falha de banco) só a deixa na fila geral — registrado no log.
+   */
+  const definirSetor = async (sectorId: string, posicao: number): Promise<void> => {
+    if (!portas.defineSetor) return;
+    try {
+      const resultado = await portas.defineSetor({ sectorId });
+      if (!resultado.ok) {
+        log.warn("[menu-de-atendimento] setor da opção não gravado — conversa fica na fila geral", {
+          organization_id: entrada.organizationId,
+          conversation_id: entrada.conversationId,
+          posicao,
+          sector_id: sectorId,
+          motivo: resultado.motivo ?? "desconhecido",
+        });
+      }
+    } catch (erro) {
+      log.error("[menu-de-atendimento] setor da opção falhou — conversa fica na fila geral", {
+        organization_id: entrada.organizationId,
+        conversation_id: entrada.conversationId,
+        posicao,
+        sector_id: sectorId,
+        detail: erroCurto(erro),
+      });
+    }
+  };
+
+  /**
    * A saída de emergência do menu: a conversa vai para uma pessoa.
    *
    * Usada quando o cliente não consegue escolher, quando o arquivo não sai e
@@ -426,7 +463,7 @@ export async function atenderMenuSemIa(
     const texto =
       desfecho === "opcao_invalida" || desfecho === "estado_nao_gravado"
         ? TEXTO_DE_OPCAO_INVALIDA
-        : TEXTO_DE_ENCAMINHAMENTO;
+        : textoDeEncaminhamento;
     const passou = await passarParaFila(desfecho);
     if (passou) {
       await responder(texto, `${desfecho}-aviso`);
@@ -538,7 +575,7 @@ export async function atenderMenuSemIa(
             });
             return cairParaHumano("pessoa_indisponivel");
           }
-          await responder(TEXTO_DE_ENCAMINHAMENTO, `opcao-${passo.posicao}-aviso`);
+          await responder(textoDeEncaminhamento, `opcao-${passo.posicao}-aviso`);
           await gravarEstado(estadoConcluido(agora, `pessoa:${passo.posicao}`, entrada.messageId));
           log.info("[menu-de-atendimento] conversa atribuída pela opção", {
             organization_id: entrada.organizationId,
@@ -551,8 +588,15 @@ export async function atenderMenuSemIa(
         // `fila`: o caminho que a issue chama de "passar para uma fila".
         const passou = await passarParaFila(`opcao-${passo.posicao}-fila`);
         if (!passou) return cairParaHumano("fila_indisponivel");
-        await responder(TEXTO_DE_ENCAMINHAMENTO, `opcao-${passo.posicao}-aviso`);
+        await responder(textoDeEncaminhamento, `opcao-${passo.posicao}-aviso`);
         await gravarEstado(estadoConcluido(agora, `fila:${passo.posicao}`, entrada.messageId));
+        // O setor vem POR ÚLTIMO, e não é capricho: `gravarEstado` regrava o
+        // `metadata` a partir da linha lida no começo do turno, e apagaria a
+        // marca `setor_origem` que `definirSetorDaConversa` escreve (medido no
+        // banco local: com o setor antes, a conversa ficava com setor e SEM a
+        // marca — e setor sem marca conta como escolha manual, que a IA nunca
+        // mais reclassifica). A porta do setor relê a linha e mescla.
+        if (opcao.sector_id) await definirSetor(opcao.sector_id, passo.posicao);
         log.info("[menu-de-atendimento] conversa passada para a fila pela opção", {
           organization_id: entrada.organizationId,
           conversation_id: entrada.conversationId,

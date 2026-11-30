@@ -333,8 +333,7 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     id: "modulo-avisos",
     rotulo: "Avisos para a equipe",
     descricao:
-      "Ligado, o administrador de cada empresa pode escrever um aviso com título e texto, e ele chega como notificação nos aparelhos da equipe que ativaram as notificações. Desligado, ninguém envia avisos; os já enviados ficam guardados.",
-    foraDoMenu: "Não cria porta no menu do CRM: por enquanto o aviso é enviado pela API, em /api/v1/avisos.",
+      "Ligado, cada empresa ganha o Mural de avisos: o administrador escreve um aviso com título e texto, a equipe lê no mural, e ele chega também como notificação nos aparelhos que ativaram as notificações. Desligado, a tela some e ninguém envia avisos; os já enviados ficam guardados.",
   },  {
     modulo: "conferir_whatsapp",
     id: "modulo-conferir-whatsapp",
@@ -429,8 +428,9 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     id: "modulo-menu-de-atendimento",
     rotulo: "Menu de atendimento sem IA",
     descricao:
-      "Ligado, a primeira mensagem de uma conversa sem dono recebe um menu com opções numeradas, escrito pela empresa, e o cliente escolhe por número: a conversa vai para a fila, para uma pessoa, ou recebe um arquivo que já existe. Enquanto o menu espera a escolha, nenhuma resposta é gerada por IA — não há token gasto. Desligado, a entrada continua sendo da IA ou de quem atende, como hoje. A empresa ainda precisa ligar o menu em settings.menu_de_atendimento.ativa.",
-    foraDoMenu: "Não cria porta no menu do CRM: nesta fatia o menu é escrito em settings.menu_de_atendimento e a tela de edição ainda não existe.",
+      "Ligado, a primeira mensagem de uma conversa sem dono recebe um menu com opções numeradas, escrito pela empresa, e o cliente escolhe por número: a conversa vai para a fila geral, para a fila de um setor (com o módulo Setores ligado), para uma pessoa, ou recebe um arquivo que já existe. Enquanto o menu espera a escolha, nenhuma resposta é gerada por IA — não há token gasto. Desligado, a entrada continua sendo da IA ou de quem atende, como hoje. A empresa monta e liga o menu no painel indicado abaixo.",
+    foraDoMenu: "Não cria porta no menu do CRM: ele libera um painel em",
+    painelEm: "/app/settings/atendimento",
   },
   {
     modulo: "agencias",

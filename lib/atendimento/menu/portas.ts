@@ -16,7 +16,13 @@
  *   • pessoa → `fn_conversation_assign` com `reason='transfer'`, a MESMA RPC da
  *     rota `/conversations/[id]/transfer`. Ela já confere que o destino é
  *     membro ativo da organização e já silencia o bot (`bot_silenced_until =
- *     'infinity'`), então não há nada a repetir aqui.
+ *     'infinity'`), então não há nada a repetir aqui;
+ *   • setor (a opção `fila` com `sector_id`) → `definirSetorDaConversa`
+ *     (`lib/atendimento/setor-da-conversa.ts`), a ÚNICA porta que grava
+ *     `conversations.sector_id`, com origem `automacao` — a mesma da ação
+ *     `define_sector`. Ela confere módulo, conversa e setor DENTRO da empresa,
+ *     preserva o setor que uma pessoa escolheu à mão, audita e pede a
+ *     distribuição da fila do setor.
  *
  * ─── O que acontece quando a régua RECUSA ───────────────────────────────────
  *
@@ -28,6 +34,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { triggerHandoff } from "@/lib/ai/handoff/orchestrator";
+import { definirSetorDaConversa } from "@/lib/atendimento/setor-da-conversa";
 import { classificarMidiaComLegenda } from "@/lib/messaging/media/midia-com-legenda";
 import type { MensagemDoMenu, PortasDoMenu } from "./atender";
 
@@ -93,6 +100,19 @@ export function portasDoMenu(admin: SupabaseClient, entrada: MensagemDoMenu): Po
         metadata: { menu_de_atendimento: true, chave },
       });
       return { ok: resultado.triggered, motivo: resultado.reason };
+    },
+
+    async defineSetor({ sectorId }) {
+      const resultado = await definirSetorDaConversa({
+        db: admin,
+        admin,
+        organizationId: entrada.organizationId,
+        conversationId: entrada.conversationId,
+        sectorId,
+        origem: "automacao",
+        ator: { tipo: "automacao", id: ATOR_DO_MENU.id },
+      });
+      return resultado.ok ? { ok: true } : { ok: false, motivo: resultado.motivo };
     },
 
     async passaParaPessoa({ userId, chave }) {

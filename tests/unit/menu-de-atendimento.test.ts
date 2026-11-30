@@ -86,6 +86,10 @@ vi.mock("@/app/api/v1/messages/_handler", () => ({
 const { triggerHandoff } = vi.hoisted(() => ({ triggerHandoff: vi.fn() }));
 vi.mock("@/lib/ai/handoff/orchestrator", () => ({ triggerHandoff }));
 
+/** A porta do setor, dublada: o que se mede é SE e COMO o menu a chama. */
+const { definirSetorDaConversa } = vi.hoisted(() => ({ definirSetorDaConversa: vi.fn() }));
+vi.mock("@/lib/atendimento/setor-da-conversa", () => ({ definirSetorDaConversa }));
+
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { aplicarEfeitosPosEntrada, type EntradaDeMensagem } from "@/lib/channels/pos-entrada";
@@ -107,6 +111,7 @@ const CONVERSA = "88888888-8888-4888-8888-888888888888";
 const CONTATO = "99999999-9999-4999-8999-999999999999";
 const SESSAO = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const PESSOA = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const SETOR = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 /**
  * O relógio do caminho de PRODUÇÃO — `portasDoMenu` não injeta `agora`, então
  * `atenderMenuSemIa` lê o relógio de verdade. Uma data fixa aqui fazia o estado
@@ -184,7 +189,11 @@ function entrada(over: Partial<EntradaDeMensagem> = {}): EntradaDeMensagem {
   };
 }
 
+/** O registro do caso em andamento — a porta de setor dublada escreve nele. */
+let registroCorrente: Db | null = null;
+
 async function passar(registro: Db, over: Partial<EntradaDeMensagem> = {}) {
+  registroCorrente = registro;
   await aplicarEfeitosPosEntrada(
     registro.client as unknown as SupabaseClient,
     entrada(over),
@@ -215,6 +224,14 @@ beforeEach(() => {
   moduloLigado.mockResolvedValue(true);
   moduloLigadoComMemo.mockResolvedValue(true);
   triggerHandoff.mockResolvedValue({ triggered: true, reason: "requested_human" });
+  definirSetorDaConversa.mockImplementation(async (e: { db: { tabelas?: unknown } }) => {
+    // A porta real relê a linha e MESCLA a marca de origem no `metadata`. O
+    // dublê faz o mesmo direto na tabela em memória do registro corrente.
+    const linha = registroCorrente?.tabelas.conversations[0] as { metadata?: Record<string, unknown> } | undefined;
+    if (linha) linha.metadata = { ...(linha.metadata ?? {}), setor_origem: "automacao" };
+    void e;
+    return { ok: true, de: null, para: SETOR, mudou: true, redistribuiu: true };
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -525,5 +542,131 @@ describe("menu de atendimento sem IA na entrada (#4594)", () => {
     await passar(comCarimboDoInbound, { texto: "oi" });
     expect(menusEnviados()).toHaveLength(1);
     expect(estadoGravado(comCarimboDoInbound)?.estado).toBe("aguardando");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// fatia 2: a fila de um SETOR
+// ---------------------------------------------------------------------------
+
+describe("menu de atendimento: opção que leva à fila de um setor", () => {
+  const MENU_POR_SETOR = {
+    ativa: true,
+    boas_vindas: "Olá! Escolha o setor que pode te ajudar:",
+    opcoes: [
+      { tipo: "fila" as const, rotulo: "Vendas" },
+      { tipo: "fila" as const, rotulo: "Financeiro", sector_id: SETOR },
+    ],
+  };
+  const aguardando = {
+    [CHAVE_NO_METADATA]: { estado: "aguardando", atualizado_em: AGORA.toISOString(), repeticao: 0 },
+  };
+
+  it("o modelo aceita `sector_id` na fila e recusa o que não é uuid", () => {
+    expect(validarMenu(MENU_POR_SETOR).ok).toBe(true);
+    const torto = validarMenu({
+      ...MENU_POR_SETOR,
+      opcoes: [{ tipo: "fila", rotulo: "Financeiro", sector_id: "financeiro" }],
+    });
+    expect(torto.ok).toBe(false);
+    // `pessoa` e `arquivo` continuam sem setor: a chave a mais é recusada.
+    const pessoaComSetor = validarMenu({
+      ...MENU_POR_SETOR,
+      opcoes: [{ tipo: "pessoa", rotulo: "Ana", user_id: PESSOA, sector_id: SETOR }],
+    });
+    expect(pessoaComSetor.ok).toBe(false);
+  });
+
+  it("⭐ opção com setor: passa para o humano E grava o setor pela porta única, como automação", async () => {
+    const registro = db({ menu: MENU_POR_SETOR, metadata: aguardando });
+
+    await passar(registro, { messageId: "msg-2", texto: "2" });
+
+    expect(triggerHandoff).toHaveBeenCalledTimes(1);
+    expect(definirSetorDaConversa).toHaveBeenCalledTimes(1);
+    expect(definirSetorDaConversa).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationId: ORG_ID,
+        conversationId: CONVERSA,
+        sectorId: SETOR,
+        origem: "automacao",
+        ator: { tipo: "automacao", id: "menu-de-atendimento" },
+      }),
+    );
+    // A ordem importa: primeiro a passagem para o humano, depois o setor.
+    expect(triggerHandoff.mock.invocationCallOrder[0]).toBeLessThan(
+      definirSetorDaConversa.mock.invocationCallOrder[0]!,
+    );
+    // E o setor vem DEPOIS da gravação do estado do menu: o estado regrava o
+    // `metadata` a partir da linha lida no início e apagaria a marca de origem
+    // que a porta do setor escreve. No dublê, a marca escrita pela porta tem de
+    // sobreviver ao fim do turno.
+    const linha = registro.tabelas.conversations[0] as { metadata?: Record<string, unknown> };
+    expect(linha.metadata?.setor_origem).toBe("automacao");
+    expect(enviados.at(-1)?.body).toContain("passando para um atendente");
+    expect(estadoGravado(registro)).toMatchObject({ estado: "concluido", desfecho: "fila:2" });
+    expect(despachouIA(registro)).toBe(false);
+  });
+
+  it("opção de fila SEM setor não toca no setor da conversa", async () => {
+    const registro = db({ menu: MENU_POR_SETOR, metadata: aguardando });
+
+    await passar(registro, { messageId: "msg-2", texto: "1" });
+
+    expect(triggerHandoff).toHaveBeenCalledTimes(1);
+    expect(definirSetorDaConversa).not.toHaveBeenCalled();
+  });
+
+  it("⭐ setor RECUSADO (apagado, módulo desligado): o cliente segue atendido na fila geral", async () => {
+    definirSetorDaConversa.mockResolvedValueOnce({
+      ok: false,
+      motivo: "setor_inexistente",
+      mensagem: "Setor não encontrado.",
+    });
+    const registro = db({ menu: MENU_POR_SETOR, metadata: aguardando });
+
+    await passar(registro, { messageId: "msg-2", texto: "2" });
+
+    expect(triggerHandoff).toHaveBeenCalledTimes(1);
+    expect(enviados.at(-1)?.body).toContain("passando para um atendente");
+    expect(estadoGravado(registro)).toMatchObject({ estado: "concluido", desfecho: "fila:2" });
+  });
+
+  it("setor que LANÇA também não derruba a passagem", async () => {
+    definirSetorDaConversa.mockRejectedValueOnce(new Error("conexão caiu"));
+    const registro = db({ menu: MENU_POR_SETOR, metadata: aguardando });
+
+    await passar(registro, { messageId: "msg-2", texto: "2" });
+
+    expect(triggerHandoff).toHaveBeenCalledTimes(1);
+    expect(estadoGravado(registro)).toMatchObject({ estado: "concluido", desfecho: "fila:2" });
+  });
+});
+
+describe("menu de atendimento × frase da passagem para a fila", () => {
+  const aguardando = {
+    [CHAVE_NO_METADATA]: { estado: "aguardando", atualizado_em: AGORA.toISOString(), repeticao: 0 },
+  };
+  const FRASE = "Eu sou a JÚLIA. Já estou lhe encaminhando para um dos nossos atendentes.";
+
+  it("o modelo aceita a frase da empresa e recusa a vazia", () => {
+    expect(validarMenu({ ...MENU, texto_de_encaminhamento: FRASE })).toMatchObject({
+      ok: true,
+      menu: { texto_de_encaminhamento: FRASE },
+    });
+    expect(validarMenu({ ...MENU, texto_de_encaminhamento: "   " }).ok).toBe(false);
+  });
+
+  it("⭐ opção de fila usa a frase da empresa quando ela escreveu uma", async () => {
+    const registro = db({ menu: { ...MENU, texto_de_encaminhamento: FRASE }, metadata: aguardando });
+    await passar(registro, { messageId: "msg-2", texto: "2" });
+    expect(triggerHandoff).toHaveBeenCalledTimes(1);
+    expect(enviados.at(-1)?.body).toBe(FRASE);
+  });
+
+  it("sem frase da empresa, vale a frase padrão de sempre", async () => {
+    const registro = db({ metadata: aguardando });
+    await passar(registro, { messageId: "msg-2", texto: "2" });
+    expect(enviados.at(-1)?.body).toContain("passando para um atendente");
   });
 });
