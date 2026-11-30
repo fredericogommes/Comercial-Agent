@@ -35,6 +35,10 @@ import { TelefoneDeFichaVazia } from "./_telefoneDeFichaVazia";
 import { NomeInformado } from "./_nomeInformado";
 import { DuplicadosPorNome } from "./_duplicadosPorNome";
 import { PesquisaDeSatisfacao } from "./_pesquisaDeSatisfacao";
+import { MenuDeAtendimento, type OpcaoDeLista } from "./_menuDeAtendimento";
+import { CHAVE_NO_SETTINGS, validarMenu, type MenuSemIa } from "@/lib/atendimento/menu/modelo";
+import { carregarRosterDeAtendimento } from "@/lib/escalacao/atendentes";
+import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
 import {
   fecharPedidosVencidos,
   lerOpcaoDaSatisfacao,
@@ -109,6 +113,36 @@ export default async function AtendimentoSettingsPage() {
     // outras opções, continua de pé.
   }
 
+  // #4594 (fatia 2) — o menu de atendimento sem IA. A porta só aparece com o
+  // módulo da instalação ligado (`/admin/sistema`); desligado, o runtime nem lê
+  // o menu, e uma tela que edita o que não roda seria promessa falsa.
+  const setoresLigado = await moduloLigado(admin, "setores", activeOrg.orgId);
+  const menuLigadoNaInstalacao = await moduloLigado(admin, "menu_de_atendimento", activeOrg.orgId);
+  let menuInicial: MenuSemIa | null = null;
+  let setoresDoMenu: OpcaoDeLista[] = [];
+  let pessoasDoMenu: OpcaoDeLista[] = [];
+  if (menuLigadoNaInstalacao) {
+    // Lido pela MESMA régua da ingestão: o que a tela mostra como salvo é o que
+    // o runtime lê. Um bloco inválido (escrito à mão) abre como menu novo.
+    const bloco = (data?.settings as Record<string, unknown> | null)?.[CHAVE_NO_SETTINGS];
+    const lido = bloco ? validarMenu(bloco) : null;
+    menuInicial = lido?.ok ? lido.menu : null;
+    const [setoresLidos, roster] = await Promise.all([
+      setoresLigado
+        ? admin.from("attendant_sectors").select("id, name").eq("organization_id", activeOrg.orgId).order("name")
+        : Promise.resolve({ data: [] as Array<{ id: string; name: string }> }),
+      carregarRosterDeAtendimento(admin, activeOrg.orgId, new Date()).catch(() => []),
+    ]);
+    setoresDoMenu = ((setoresLidos.data ?? []) as Array<{ id: string; name: string }>).map((s) => ({
+      id: s.id,
+      nome: s.name,
+    }));
+    const nomes = await nomesDosAtendentes(activeOrg.orgId, roster.map((a) => a.userId));
+    pessoasDoMenu = roster
+      .map((a) => ({ id: a.userId, nome: nomes.get(a.userId) ?? traduzir("Atendente sem nome", idioma) }))
+      .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  }
+
   return (
     <div className="flex h-full flex-col gap-6 overflow-y-auto p-6">
       <CabecalhoDaSubTela titulo={traduzir("Distribuição de atendimento", idioma)} idioma={idioma}>
@@ -124,6 +158,16 @@ export default async function AtendimentoSettingsPage() {
         initial={{ ...routing, visibility_mode: settings.visibility_mode ?? DEFAULT_VISIBILITY_MODE }}
         setoresLigado={await moduloLigado(admin, "setores")}
       />
+      {menuLigadoNaInstalacao && (
+        <MenuDeAtendimento
+          inicial={menuInicial}
+          setores={setoresDoMenu}
+          setoresLigado={setoresLigado}
+          pessoas={pessoasDoMenu}
+          idioma={idioma}
+          podeMudar={podeAdministrarEmpresa(user, activeOrg)}
+        />
+      )}
       <ChannelRoutingForm initial={channels} />
       <AssinaturaForm initial={assinaturaInicial} />
       <NomeInformado ligada={nomeInformadoLigado({ crm: settings.crm })} idioma={idioma} podeMudar={podeAdministrarEmpresa(user, activeOrg)} />

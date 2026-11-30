@@ -64,9 +64,28 @@ const rotuloSchema = z.string().trim().min(1).max(TAMANHO_DO_ROTULO);
  * A ação de uma opção. `fila` passa a conversa para o atendimento humano (a
  * fila, sem dono); `pessoa` já atribui a alguém; `arquivo` manda um arquivo que
  * já existe, por URL.
+ *
+ * ─── A fila de um SETOR (fatia 2) ───────────────────────────────────────────
+ *
+ * `fila` aceita um `sector_id` opcional: é o "1 - Financeiro, 2 - Vendas" de
+ * quem atende por setor. A conversa passa para o humano pelo MESMO caminho da
+ * fila geral e, em seguida, ganha o setor pela única porta que grava
+ * `conversations.sector_id` (`definirSetorDaConversa`, origem `automacao`).
+ *
+ * O schema não consegue provar que o setor existe na empresa — isso é leitura de
+ * banco, e esta validação roda na ingestão sem consulta. Quem prova é a porta,
+ * no momento da escolha: setor apagado ou módulo desligado vira recusa
+ * registrada, e a conversa FICA na fila geral. Cair na fila sem setor é um
+ * atendimento a mais para alguém olhar; recusar a passagem deixaria o cliente
+ * sem ninguém.
  */
 export const acaoDaOpcaoSchema = z.discriminatedUnion("tipo", [
-  z.strictObject({ tipo: z.literal("fila"), rotulo: rotuloSchema }),
+  z.strictObject({
+    tipo: z.literal("fila"),
+    rotulo: rotuloSchema,
+    /** O setor que recebe a conversa. Ausente = a fila geral, como sempre. */
+    sector_id: z.string().uuid().optional(),
+  }),
   z.strictObject({
     tipo: z.literal("pessoa"),
     rotulo: rotuloSchema,
