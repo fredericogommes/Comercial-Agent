@@ -586,9 +586,15 @@ export async function atenderMenuSemIa(
         // `fila`: o caminho que a issue chama de "passar para uma fila".
         const passou = await passarParaFila(`opcao-${passo.posicao}-fila`);
         if (!passou) return cairParaHumano("fila_indisponivel");
-        if (opcao.sector_id) await definirSetor(opcao.sector_id, passo.posicao);
         await responder(TEXTO_DE_ENCAMINHAMENTO, `opcao-${passo.posicao}-aviso`);
         await gravarEstado(estadoConcluido(agora, `fila:${passo.posicao}`, entrada.messageId));
+        // O setor vem POR ÚLTIMO, e não é capricho: `gravarEstado` regrava o
+        // `metadata` a partir da linha lida no começo do turno, e apagaria a
+        // marca `setor_origem` que `definirSetorDaConversa` escreve (medido no
+        // banco local: com o setor antes, a conversa ficava com setor e SEM a
+        // marca — e setor sem marca conta como escolha manual, que a IA nunca
+        // mais reclassifica). A porta do setor relê a linha e mescla.
+        if (opcao.sector_id) await definirSetor(opcao.sector_id, passo.posicao);
         log.info("[menu-de-atendimento] conversa passada para a fila pela opção", {
           organization_id: entrada.organizationId,
           conversation_id: entrada.conversationId,

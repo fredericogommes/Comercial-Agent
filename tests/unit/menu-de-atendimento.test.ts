@@ -189,7 +189,11 @@ function entrada(over: Partial<EntradaDeMensagem> = {}): EntradaDeMensagem {
   };
 }
 
+/** O registro do caso em andamento — a porta de setor dublada escreve nele. */
+let registroCorrente: Db | null = null;
+
 async function passar(registro: Db, over: Partial<EntradaDeMensagem> = {}) {
+  registroCorrente = registro;
   await aplicarEfeitosPosEntrada(
     registro.client as unknown as SupabaseClient,
     entrada(over),
@@ -220,7 +224,14 @@ beforeEach(() => {
   moduloLigado.mockResolvedValue(true);
   moduloLigadoComMemo.mockResolvedValue(true);
   triggerHandoff.mockResolvedValue({ triggered: true, reason: "requested_human" });
-  definirSetorDaConversa.mockResolvedValue({ ok: true, de: null, para: SETOR, mudou: true, redistribuiu: true });
+  definirSetorDaConversa.mockImplementation(async (e: { db: { tabelas?: unknown } }) => {
+    // A porta real relê a linha e MESCLA a marca de origem no `metadata`. O
+    // dublê faz o mesmo direto na tabela em memória do registro corrente.
+    const linha = registroCorrente?.tabelas.conversations[0] as { metadata?: Record<string, unknown> } | undefined;
+    if (linha) linha.metadata = { ...(linha.metadata ?? {}), setor_origem: "automacao" };
+    void e;
+    return { ok: true, de: null, para: SETOR, mudou: true, redistribuiu: true };
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -586,6 +597,12 @@ describe("menu de atendimento: opção que leva à fila de um setor", () => {
     expect(triggerHandoff.mock.invocationCallOrder[0]).toBeLessThan(
       definirSetorDaConversa.mock.invocationCallOrder[0]!,
     );
+    // E o setor vem DEPOIS da gravação do estado do menu: o estado regrava o
+    // `metadata` a partir da linha lida no início e apagaria a marca de origem
+    // que a porta do setor escreve. No dublê, a marca escrita pela porta tem de
+    // sobreviver ao fim do turno.
+    const linha = registro.tabelas.conversations[0] as { metadata?: Record<string, unknown> };
+    expect(linha.metadata?.setor_origem).toBe("automacao");
     expect(enviados.at(-1)?.body).toContain("passando para um atendente");
     expect(estadoGravado(registro)).toMatchObject({ estado: "concluido", desfecho: "fila:2" });
     expect(despachouIA(registro)).toBe(false);
