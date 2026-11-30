@@ -32,15 +32,17 @@ export default async function MuralPage() {
   const idioma = user.idioma;
   const t = (texto: string) => traduzir(texto, idioma);
 
+  // Um instante só para a busca e para separar vigentes de vencidos.
+  const instante = new Date();
   const { data } = await createAdminClient()
     .from("avisos")
     .select("id, titulo, corpo, publicar_em, expira_em")
     .eq("organization_id", org.orgId)
-    .lte("publicar_em", new Date().toISOString())
+    .lte("publicar_em", instante.toISOString())
     .order("publicar_em", { ascending: false })
     .limit(50);
 
-  const agora = Date.now();
+  const agora = instante.getTime();
   const avisos = (data ?? []) as Array<{
     id: string;
     titulo: string;
